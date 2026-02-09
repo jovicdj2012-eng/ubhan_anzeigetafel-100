@@ -1,0 +1,103 @@
+// ===================
+// 1. Uhr bleibt unverändert
+// ===================
+let lastMinute = "";
+function updateClock() {
+    const now = new Date();
+    const minute = String(now.getMinutes()).padStart(2,"0");
+    const hour = String(now.getHours()).padStart(2,"0");
+    const text = hour + ":" + minute;
+    if(text !== lastMinute){
+        document.getElementById("clock").innerText = text;
+        lastMinute = text;
+    }
+}
+updateClock();
+setInterval(updateClock, 1000);
+
+// ===================
+// 2. Statusmeldungen links oben – alle U-Bahnen
+// ===================
+let currentMessages = [];
+let messageIndex = 0;
+
+async function loadMessages(){
+    const stopId = "4134"; // Oberlaa, kann angepasst werden
+    try {
+        const res = await fetch("https://api.allorigins.win/raw?url=" + encodeURIComponent("https://www.wienerlinien.at/ogd_realtime/monitor?rbl=" + stopId));
+        const data = await res.json();
+        const infos = data.data.trafficInfos || [];
+
+        // Nur aktive Meldungen für U-Bahn Linien U1-U6
+        const active = infos.filter(info => {
+            const betrifftUBahn = info.relatedLines?.some(l => /^U[1-6]$/.test(l.name));
+            const istAktiv = info.status === "active" || !info.validTo || new Date(info.validTo) > new Date();
+            return betrifftUBahn && istAktiv;
+        });
+
+        currentMessages = active.map(m => m.title);
+        if(currentMessages.length === 0){
+            document.getElementById("status").innerText = "Keine Meldungen";
+        } else {
+            messageIndex = 0;
+            document.getElementById("status").innerText = currentMessages[messageIndex];
+        }
+
+    } catch(e){
+        console.log("Fehler Meldungen:", e);
+    }
+}
+loadMessages();
+setInterval(loadMessages, 5000); // alle 5 Sekunden neue Meldungen laden
+
+// Meldungen wechseln alle 10 Sekunden
+setInterval(()=>{
+    if(currentMessages.length > 1){
+        messageIndex = (messageIndex +1) % currentMessages.length;
+        document.getElementById("status").innerText = currentMessages[messageIndex];
+    }
+}, 10000);
+
+// ===================
+// 3. U1 Abfahrten – fast live, alle 800ms
+// ===================
+let lastTimes = ["","","",""];
+
+async function updateTimes() {
+    const stopId = "4134"; // Oberlaa
+    try {
+        const res = await fetch("https://api.allorigins.win/raw?url=" + encodeURIComponent("https://www.wienerlinien.at/ogd_realtime/monitor?rbl=" + stopId));
+        const data = await res.json();
+        const lines = data.data.monitors[0].lines;
+        const u1 = lines.find(l => l.name === "U1");
+        if(!u1) return;
+        const deps = u1.departures.departure;
+        const now = new Date();
+
+        for(let i=0;i<4;i++){
+            const dep = deps[i];
+            let text = "--";
+            if(dep?.departureTime?.timePlanned){
+                const planned = new Date(dep.departureTime.timePlanned);
+                const diff = Math.round((planned - now)/60000);
+
+                if(diff > 0){
+                    text = diff + " Min";
+                } else if(diff === 0){
+                    text = "—"; // gerade angekommen
+                } else {
+                    text = "--"; // abgefahren
+                }
+            }
+
+            if(text !== lastTimes[i]){
+                document.getElementById("t"+(i+1)).innerText = text;
+                lastTimes[i] = text;
+            }
+        }
+    } catch(e){
+        console.log("Fehler Abfahrten:", e);
+    }
+}
+updateTimes();
+setInterval(updateTimes, 800); // ultra-fast updates
